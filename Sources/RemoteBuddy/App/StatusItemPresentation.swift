@@ -1,6 +1,45 @@
 import AppKit
 import Combine
 
+enum StatusItemIconStyle: String, CaseIterable, Identifiable {
+    case buddy
+    case remote
+    case microphone
+    case waveform
+
+    var id: Self { self }
+
+    private static let resourceDirectory = "MenuBarIcons"
+    private static let canvas = NSSize(width: 22, height: 22)
+
+    func title(for locale: Locale, in bundle: Bundle = RemoteBuddyResourceBundle.mainOrDevelopment) -> String {
+        let languages = locale.identifier == AppLanguage.simplifiedChinese.rawValue ? ["chs", "eng"] : ["eng"]
+        for language in languages {
+            guard let url = bundle.url(forResource: "\(rawValue).\(language)", withExtension: "txt",
+                                       subdirectory: Self.resourceDirectory),
+                  let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let title = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !title.isEmpty { return title }
+        }
+        return rawValue.capitalized
+    }
+
+    @MainActor
+    func templateImage(in bundle: Bundle = RemoteBuddyResourceBundle.mainOrDevelopment) -> NSImage? {
+        let image = NSImage(size: Self.canvas)
+        for suffix in ["", "@2x"] {
+            guard let url = bundle.url(forResource: rawValue + suffix, withExtension: "png", subdirectory: Self.resourceDirectory),
+                  let data = try? Data(contentsOf: url),
+                  let bitmap = NSBitmapImageRep(data: data) else { continue }
+            bitmap.size = Self.canvas
+            image.addRepresentation(bitmap)
+        }
+        guard !image.representations.isEmpty else { return nil }
+        image.isTemplate = true
+        return image
+    }
+}
+
 /// Presentation only: a connection is not proof that audio or input permissions are ready.
 enum StatusItemPresentation: String, Equatable {
     case disconnected
@@ -31,20 +70,20 @@ enum StatusItemPresentation: String, Equatable {
     }
 
     @MainActor
-    func apply(to button: NSStatusBarButton, description: String) {
+    func apply(to button: NSStatusBarButton, description: String, iconStyle: StatusItemIconStyle = .buddy) {
         let image: NSImage?
-        if self == .streaming {
+        if iconStyle != .buddy {
+            image = iconStyle.templateImage() ?? StatusItemIconStyle.buddy.templateImage()
+        } else if self == .streaming {
             image = Self.streamingStatusImage(description: description)
+        } else if self == .preparing {
+            let hourglass = NSImage(systemSymbolName: "hourglass", accessibilityDescription: description)
+            hourglass?.isTemplate = true
+            hourglass?.size = NSSize(width: 22, height: 22)
+            image = hourglass
         } else {
-            let resourceName: String? = self == .preparing ? nil : "StatusIconTemplate"
-            let fallbackSymbol = self == .preparing ? "hourglass" : "mic"
-            // Named images are shared. Keep localized descriptions local to this status item.
-            let loaded = resourceName.flatMap { Self.loadStatusArtwork(named: $0) }
-                ?? NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: description)
-            // Let macOS tint the monochrome artwork for light and dark menu bars.
-            loaded?.isTemplate = true
-            loaded?.size = NSSize(width: 22, height: 22)
-            image = loaded
+            image = iconStyle.templateImage()
+                ?? NSImage(systemSymbolName: "mic", accessibilityDescription: description)
         }
         image?.accessibilityDescription = description
         button.image = image
@@ -54,22 +93,9 @@ enum StatusItemPresentation: String, Equatable {
         button.setAccessibilityLabel(description)
     }
 
-    private static func loadStatusArtwork(named resourceName: String) -> NSImage? {
-        if let named = NSImage(named: NSImage.Name(resourceName))?.copy() as? NSImage {
-            return named
-        }
-        if let url = RemoteBuddyResourceBundle.mainOrDevelopment.url(
-            forResource: resourceName,
-            withExtension: "png"
-        ), let loaded = NSImage(contentsOf: url) {
-            return loaded
-        }
-        return nil
-    }
-
     @MainActor
     private static func streamingStatusImage(description: String) -> NSImage? {
-        let baseArtwork = loadStatusArtwork(named: "StatusIconTemplate")
+        let baseArtwork = StatusItemIconStyle.buddy.templateImage()
             ?? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: description)
         guard let baseArtwork else { return nil }
         let canvasSize = NSSize(width: 22, height: 22)

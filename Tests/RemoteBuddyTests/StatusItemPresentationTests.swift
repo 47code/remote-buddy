@@ -19,6 +19,64 @@ struct StatusItemPresentationTests {
         #expect(StatusItemPresentation.resolve(physicalConnected: true, isStreaming: false) == .connected)
     }
 
+    @Test @MainActor func menuBarIconPreferenceDefaultsToBuddyAndRestoresTheSelection() {
+        let defaults = EphemeralUserDefaults()
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.statusItemIconStyle == .buddy)
+        #expect(StatusItemIconStyle.allCases.first == settings.statusItemIconStyle)
+
+        for style in StatusItemIconStyle.allCases {
+            settings.statusItemIconStyle = style
+            #expect(AppSettings(defaults: defaults).statusItemIconStyle == style)
+        }
+        defaults.set("unknown-style", forKey: "statusItemIconStyle")
+        #expect(AppSettings(defaults: defaults).statusItemIconStyle == .buddy)
+    }
+
+    @Test @MainActor func everyMenuBarStyleHasTwoImageScalesAndLocalizedNames() throws {
+        let resources = RemoteBuddyResourceBundle.mainOrDevelopment
+        let english = Locale(identifier: "en")
+        let chinese = Locale(identifier: "zh-Hans")
+        for style in StatusItemIconStyle.allCases {
+            let image = try #require(style.templateImage(in: resources))
+            #expect(image.isTemplate)
+            let bitmaps = image.representations.compactMap { $0 as? NSBitmapImageRep }
+            #expect(bitmaps.count == 2)
+            #expect(Set(bitmaps.map(\.pixelsWide)) == [22, 44])
+            #expect(bitmaps.allSatisfy { $0.pixelsWide == $0.pixelsHigh && $0.size == NSSize(width: 22, height: 22) })
+            for (suffix, locale) in [("eng", english), ("chs", chinese)] {
+                let url = try #require(resources.url(forResource: "\(style.rawValue).\(suffix)", withExtension: "txt",
+                                                      subdirectory: "MenuBarIcons"))
+                let title = try String(contentsOf: url, encoding: .utf8)
+                #expect(!title.isEmpty && !title.contains(where: \.isNewline))
+                #expect(style.title(for: locale, in: resources) == title)
+            }
+            #expect(style.title(for: Locale(identifier: "fr"), in: resources) == style.title(for: english, in: resources))
+        }
+    }
+
+    @Test @MainActor func alternateStylesRemainDistinctAndKeepTheirGlyphWhileRecording() throws {
+        _ = NSApplication.shared
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        let button = try #require(item.button)
+        var idleArtwork: Set<Data> = []
+
+        for style in StatusItemIconStyle.allCases where style != .buddy {
+            StatusItemPresentation.connected.apply(to: button, description: "Connected", iconStyle: style)
+            let glyph = try #require(button.image?.tiffRepresentation)
+            #expect(idleArtwork.insert(glyph).inserted)
+
+            for state in [StatusItemPresentation.disconnected, .preparing, .streaming] {
+                state.apply(to: button, description: state.rawValue, iconStyle: style)
+                #expect(button.image?.tiffRepresentation == glyph)
+                #expect(button.image?.isTemplate == true)
+                #expect(button.appearsDisabled == (state == .disconnected))
+                #expect(button.toolTip == state.rawValue)
+            }
+        }
+    }
+
     @Test func preparingIsVisibleBeforeStreamingAndClearsOnCancellation() {
         let connected = CurrentValueSubject<Bool, Never>(true)
         let streaming = CurrentValueSubject<Bool, Never>(false)
