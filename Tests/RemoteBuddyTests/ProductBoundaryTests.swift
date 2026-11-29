@@ -26,6 +26,21 @@ struct ProductBoundaryTests {
             let dark = try #require(RemoteBuddyResourceBundle.onboardingImageURL(named: name, isDark: true, in: bundle))
             #expect(dark.lastPathComponent == "\(name)-\(paired.contains(name) ? "dark.png" : "light.jpg")")
         }
+        for name in ["typeless-settings", "typeless-input-microphone"] {
+            for (language, suffix) in [(AppLanguage.simplifiedChinese, "zh"), (.english, "en")] {
+                let locale = Locale(identifier: language.rawValue)
+                let light = try #require(RemoteBuddyResourceBundle.onboardingImageURL(
+                    named: name, isDark: false, locale: locale, in: bundle
+                ))
+                #expect(light.lastPathComponent == "\(name)-\(suffix)-light.jpg")
+                let dark = try #require(RemoteBuddyResourceBundle.onboardingImageURL(
+                    named: name, isDark: true, locale: locale, in: bundle
+                ))
+                #expect(dark.lastPathComponent == "\(name)-\(suffix)-light.jpg")
+                let image = try #require(NSImage(contentsOf: light))
+                #expect(image.size.width > 0 && image.size.height > 0)
+            }
+        }
     }
 
     @Test func referencedLocalizationKeysExistInAllSupportedLanguages() throws {
@@ -363,7 +378,6 @@ struct ProductBoundaryTests {
         let localization = LocalizationStore(settings: AppSettings(defaults: defaults))
         let keys = [
             "settings.integration.title",
-            "settings.integration.introduction",
             "settings.integration.current",
             "settings.integration.configure",
             "settings.integration.supported_tools",

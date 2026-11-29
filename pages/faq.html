@@ -247,7 +247,24 @@
         <p><strong>6. Typeless：</strong>新一代极简现代跨平台智能语音输入工具，支持全局语音快捷键按住说话。</p>
         <p><strong>7. macOS 听写（Apple Dictation）：免安装系统自带</strong><br>系统原生内置，无需安装第三方软件，在 Apple Silicon 设备上可离线运行。默认快捷键通常为连按两次 Fn（或系统自定义热键）。</p>
         <p><strong>8. 其他语音工具（Other Voice App）：</strong>支持任意第三方语音输入工具，以及系统 Siri、微信 AI 录音笔、独立录音软件等<strong>不向输入框回填文字</strong>的语音助手或录音工具。</p>
-        <p><strong>通用配置原则：</strong>① <strong>麦克风：</strong>优先在对应工具自身的设置中将麦克风选为 <code>Remote Buddy Mic</code>（无需修改 macOS 系统默认麦克风）；仅当工具不支持单独选麦（如系统 Siri）时，再在「系统设置 → 声音 → 输入」中选择 <code>Remote Buddy Mic</code>。② <strong>快捷键：</strong>让 Remote Buddy 向导中的语音热键及触发模式（长按 / 点按）与该工具的全局语音快捷键保持一致。③ <strong>不向向导回填文字的工具：</strong>若所选工具不会向输入框写入文字，在向导中选择「其他语音工具」并实测确认按下语音键可正常唤醒与收音后，勾选“该工具不会向输入框写入文字”即可直接完成向导配置，无需文字回填到测试框中。</p>
+        <p><strong>通用配置原则：</strong>① <strong>麦克风：</strong>在工具自身的麦克风设置中优先选「自动检测」或「自动选择」，没有自动选项时再选 <code>Remote Buddy Mic</code>（无需修改 macOS 系统默认麦克风）；仅当工具不支持单独选麦（如系统 Siri）时，再在「系统设置 → 声音 → 输入」中选择 <code>Remote Buddy Mic</code>。② <strong>快捷键：</strong>让 Remote Buddy 向导中的语音热键及触发模式（长按 / 点按）与该工具的全局语音快捷键保持一致。③ <strong>不向向导回填文字的工具：</strong>若所选工具不会向输入框写入文字，在向导中选择「其他语音工具」并实测确认按下语音键可正常唤醒与收音后，勾选“该工具不会向输入框写入文字”即可直接完成向导配置，无需文字回填到测试框中。</p>
+      </div>
+    </details>
+
+    <details class="troubleshooting-card" id="microphone-selection-comparison">
+      <summary><span class="troubleshooting-question">输入工具里的麦克风该选「自动检测 / 自动选择」还是「Remote Buddy Mic」？两者有什么优劣？</span></summary>
+      <div class="troubleshooting-body">
+        <p><strong>核心建议：如果目标输入工具支持「自动检测」或「自动选择」，优先推荐选择自动；只有在工具没有自动选项（或自动检测无法正常收音）时，才手动选择 <code>Remote Buddy Mic</code>。</strong></p>
+        <p>两种选择在日常使用中的差异与优劣如下：</p>
+        <ul>
+          <li><strong>方式一：选择「自动检测 / 自动选择」（强烈推荐）</strong><br>
+          <strong>优势：</strong>实测豆包输入法选择「自动检测」后，用键盘开始语音输入时可使用电脑麦克风，用遥控器开始时可使用遥控器麦克风，无需手动切换。<br>
+          <strong>其他工具：</strong>在 macOS 听写中，先将「麦克风来源」设为「自动」，再用遥控器试说一句。如果收不到遥控器的声音，手动选择 <code>Remote Buddy Mic</code>。</li>
+          <li><strong>方式二：手动指定 <code>Remote Buddy Mic</code>（无自动选项时的备选）</strong><br>
+          <strong>优势：</strong>音频输入源唯一锁定到遥控器虚拟麦克风，不受电脑上其他麦克风干扰，在不支持自动选麦的工具中也稳定可用。<br>
+          <strong>劣势：</strong>Remote Buddy 仅在遥控器收音期间向 <code>Remote Buddy Mic</code> 输出音频（平时保持空闲）。因此，一旦把输入工具固定设为 <code>Remote Buddy Mic</code>，<strong>在不使用遥控器时（直接用电脑键盘发起语音输入）将无法收到你的声音，不能正常工作</strong>，需要改回自动或电脑麦克风才能恢复。</li>
+        </ul>
+        <p><strong>补充说明：</strong>无论选用哪种方式，通常都<strong>无需修改 macOS 的「系统默认麦克风」</strong>；只有极少数本身不提供选麦设置的系统级工具（如系统 Siri），才需要在「系统设置 → 声音 → 输入」中切换。</p>
       </div>
     </details>
 
