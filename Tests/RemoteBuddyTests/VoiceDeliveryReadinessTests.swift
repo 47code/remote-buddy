@@ -47,6 +47,90 @@ struct VoiceDeliveryReadinessTests {
         #expect(terminal(value, final: false) == .audioDeliveryFailed)
     }
 
+    @Test @MainActor func voiceTestChecksRequireFullDeliveryAndVerifiedRecognition() {
+        var delivery = attempt()
+        var voiceAttempt = FirstUseVoiceAttemptDiagnostic(phase: .awaitingTranscript, audioDelivery: delivery)
+
+        func checks(toolReady: Bool = true, trialActive: Bool = true, responseObserved: Bool = true) -> OnboardingVoiceTestChecks {
+            OnboardingVoiceTestChecks(
+                recordingCompleted: true, samplesReceived: true, attempt: voiceAttempt,
+                responseObserved: responseObserved, voiceToolReady: toolReady, trialActive: trialActive,
+                runtimePermissionFailure: nil
+            )
+        }
+
+        #expect(checks().audioDelivery == .pending)
+        #expect(!checks().canContinue)
+
+        delivery.outputAtObservation.pendingBuffers = 0
+        delivery.outputAtObservation.pendingSamples = 0
+        delivery.outputAtObservation.counters.playedSamples = delivery.receivedSamples
+        voiceAttempt.audioDelivery = delivery
+        #expect(checks().audioDelivery == .delivered)
+        #expect(!checks().recognitionVerified)
+
+        voiceAttempt.audioDelivery.enqueueFailures = 2
+        #expect(checks().audioDelivery == .interrupted)
+        #expect(!checks().canContinue)
+        #expect(OnboardingView.voiceTestStatusKey(
+            toolReady: true, manualInput: false, result: voiceAttempt.result,
+            sessionStarted: true, samplesReceived: true, sessionEnded: true,
+            audioDelivery: checks().audioDelivery
+        ) == "onboarding.voice_test.audio_interrupted")
+
+        voiceAttempt.phase = .failed
+        voiceAttempt.result = .audioDeliveryFailed
+        #expect(checks().audioDelivery == .interrupted)
+        #expect(!checks().canContinue)
+
+        voiceAttempt.audioDelivery = delivery
+        voiceAttempt.phase = .passed
+        voiceAttempt.result = .passed
+        #expect(checks().canContinue)
+        #expect(!checks(toolReady: false).recognitionVerified)
+        #expect(!checks(trialActive: false).canContinue)
+        #expect(!checks(responseObserved: false).canContinue)
+    }
+
+    @Test(arguments: [
+        FirstUseFailureReason.bluetoothPermissionDenied,
+        .inputMonitoringPermissionDenied,
+        .accessibilityPermissionDenied,
+    ])
+    func revokingPermissionAfterPassingBlocksVerificationAndContinue(revoked: FirstUseFailureReason) {
+        var delivery = attempt()
+        delivery.outputAtObservation.pendingBuffers = 0
+        delivery.outputAtObservation.pendingSamples = 0
+        delivery.outputAtObservation.counters.playedSamples = delivery.receivedSamples
+        let voiceAttempt = FirstUseVoiceAttemptDiagnostic(phase: .passed, audioDelivery: delivery, result: .passed)
+
+        func results(granted: OnboardingCapabilities) -> (FirstUseDiagnosticContext, OnboardingVoiceTestChecks) {
+            let context = FirstUseDiagnosticContext(
+                step: .voiceTest, capabilities: granted, hasSelectedAudioUID: true, voiceAttempt: voiceAttempt
+            )
+            return (context, OnboardingVoiceTestChecks(
+                recordingCompleted: true, samplesReceived: true, attempt: voiceAttempt, responseObserved: true,
+                voiceToolReady: true, trialActive: true, runtimePermissionFailure: context.runtimePermissionFailureReason
+            ))
+        }
+
+        var permissions = OnboardingCapabilities(
+            bluetoothGranted: true, inputMonitoringGranted: true, accessibilityGranted: true
+        )
+        #expect(results(granted: permissions).1.canContinue)
+
+        permissions.bluetoothGranted = revoked != .bluetoothPermissionDenied
+        permissions.inputMonitoringGranted = revoked != .inputMonitoringPermissionDenied
+        permissions.accessibilityGranted = revoked != .accessibilityPermissionDenied
+        let (diagnostics, checks) = results(granted: permissions)
+        #expect(diagnostics.failureReason == revoked)
+        #expect(checks.recordingCompleted)
+        #expect(checks.samplesReceived)
+        #expect(checks.audioDelivery == .delivered)
+        #expect(!checks.recognitionVerified)
+        #expect(!checks.canContinue)
+    }
+
     @Test func incompleteAndPendingPlaybackCannotPassAtDeadline() {
         var value = attempt()
         #expect(terminal(value, final: true) == .audioDeliveryFailed)

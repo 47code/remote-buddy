@@ -369,13 +369,15 @@ struct VoiceTriggerConfigurationTests {
     }
 
     @Test func testStatusWaitsForRecordingToEndBeforeWaitingForText() {
-        func key(started: Bool, samples: Bool, ended: Bool, result: FirstUseVoiceAttemptResult = .none) -> String {
+        func key(started: Bool, samples: Bool, ended: Bool, result: FirstUseVoiceAttemptResult = .none,
+                 delivery: OnboardingVoiceTestChecks.AudioDelivery = .pending) -> String {
             OnboardingView.voiceTestStatusKey(toolReady: true, manualInput: false, result: result,
-                sessionStarted: started, samplesReceived: samples, sessionEnded: ended)
+                sessionStarted: started, samplesReceived: samples, sessionEnded: ended, audioDelivery: delivery)
         }
         #expect(key(started: false, samples: false, ended: false) == "onboarding.voice_test.waiting_voice")
         #expect(key(started: true, samples: true, ended: false) == "onboarding.voice_test.receiving")
-        #expect(key(started: true, samples: true, ended: true) == "onboarding.voice_test.waiting_text")
+        #expect(key(started: true, samples: true, ended: true) == "onboarding.voice_test.waiting_audio_delivery")
+        #expect(key(started: true, samples: true, ended: true, delivery: .delivered) == "onboarding.voice_test.waiting_text")
         #expect(key(started: true, samples: true, ended: true, result: .passed) == "onboarding.voice_test.success")
         #expect(OnboardingView.voiceTestStatusKey(toolReady: true, manualInput: false, result: .passed,
             sessionStarted: true, samplesReceived: true, sessionEnded: true, nonTextConfirmed: true) == "onboarding.voice_test.success_non_text")
@@ -395,6 +397,7 @@ struct VoiceTriggerConfigurationTests {
             #expect(detail.contains("豆包输入法"))
             #expect(detail.contains("Remote Buddy Mic"))
             #expect(detail.contains("Ctrl (⌃) + Shift (⇧) + R"))
+            #expect(detail.contains("全局语音快捷键"))
             #expect(!detail.contains("%1$@"))
             #expect(!detail.contains("%2$@"))
             #expect(!detail.contains("%3$@"))
@@ -406,6 +409,7 @@ struct VoiceTriggerConfigurationTests {
             loc = LocalizationStore(settings: settings, resourceBundle: RemoteBuddyResourceBundle.mainOrDevelopment)
             detail = view.recoveryDetailText(for: .voiceExternalToolNoCommit, using: loc)
             #expect(detail.contains("WeType"))
+            #expect(!detail.contains("global voice shortcuts"))
             #expect(detail.contains("Remote Buddy Mic"))
             #expect(detail.contains("Ctrl (⌃) + Shift (⇧) + R"))
             #expect(!detail.contains("%1$@"))
@@ -445,6 +449,10 @@ struct VoiceTriggerConfigurationTests {
             #expect(nonShortcutDetail.runs.allSatisfy {
                 $0.attributes[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] == nil
             })
+            let deliveryDetail = view.recoveryDetailText(for: .voiceAudioDeliveryFailed, using: loc)
+            #expect(deliveryDetail.contains("重试音频输出"))
+            #expect(deliveryDetail.contains("断开耳机"))
+            #expect(!deliveryDetail.contains("文字已出现"))
         }
     }
 

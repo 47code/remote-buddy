@@ -105,16 +105,22 @@ extension OnboardingView {
     }
 
     var voiceTestStatusText: String {
-        localization.text(Self.voiceTestStatusKey(toolReady: selectedVoiceToolRuntimeReady,
+        let key = Self.voiceTestStatusKey(toolReady: selectedVoiceToolRuntimeReady,
             manualInput: manualTranscriptInputObserved, result: voiceAttempt.result,
             sessionStarted: voiceSessionStarted, samplesReceived: voiceSamplesReceived,
             sessionEnded: voiceSessionEnded, nonTextConfirmed: nonTextResponseConfirmed && !transcriptionAppeared,
-            runtimePermissionIssue: model.runtimePermissionIssue))
+            audioDelivery: voiceTestChecks.audioDelivery,
+            runtimePermissionIssue: model.runtimePermissionIssue)
+        if key == "onboarding.voice_test.receiving" {
+            return LocalizedMessage(key, arguments: [recoveryVoiceFinishInstruction()]).text(using: localization)
+        }
+        return localization.text(key)
     }
 
     static func voiceTestStatusKey(toolReady: Bool, manualInput: Bool, result: FirstUseVoiceAttemptResult,
                                    sessionStarted: Bool, samplesReceived: Bool, sessionEnded: Bool,
                                    nonTextConfirmed: Bool = false,
+                                   audioDelivery: OnboardingVoiceTestChecks.AudioDelivery = .pending,
                                    runtimePermissionIssue: RuntimePermissionIssue? = nil) -> String {
         if !toolReady { return "onboarding.voice_test.tool_not_running" }
         if manualInput { return "onboarding.voice_test.manual_input" }
@@ -129,8 +135,16 @@ extension OnboardingView {
         ) {
             return "onboarding.recovery.\(failure.rawValue).title"
         }
+        if audioDelivery == .interrupted { return "onboarding.voice_test.audio_interrupted" }
+        if sessionStarted && !sessionEnded && !samplesReceived {
+            return "onboarding.voice_test.waiting_samples"
+        }
         if !sessionEnded && (sessionStarted || samplesReceived) { return "onboarding.voice_test.receiving" }
-        if sessionEnded && samplesReceived { return "onboarding.voice_test.waiting_text" }
+        if sessionEnded && samplesReceived {
+            return audioDelivery == .delivered
+                ? "onboarding.voice_test.waiting_text"
+                : "onboarding.voice_test.waiting_audio_delivery"
+        }
         if runtimePermissionIssue?.isPostEventAccessRestricted == true {
             return "onboarding.recovery.\(FirstUseFailureReason.postEventAccessRestricted.rawValue).title"
         }
