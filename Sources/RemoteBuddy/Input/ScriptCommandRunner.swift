@@ -98,6 +98,46 @@ enum ScriptCommandResult: Equatable, Sendable {
     case failure(ScriptCommandFailureReason)
 }
 
+private final class ScriptCommandCompletionGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+
+    var isFinished: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return finished
+    }
+
+    func take() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished else { return false }
+        finished = true
+        return true
+    }
+}
+
+private final class ScriptCommandResultBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: ScriptCommandResult
+
+    init(initial: ScriptCommandResult) {
+        value = initial
+    }
+
+    func set(_ result: ScriptCommandResult) {
+        lock.lock()
+        value = result
+        lock.unlock()
+    }
+
+    func get() -> ScriptCommandResult {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
 enum ScriptCommandRunner {
     static let defaultTimeout: TimeInterval = 60
 
@@ -134,13 +174,9 @@ enum ScriptCommandRunner {
         process.standardOutput = stdout
         process.standardError = stderr
 
-        let lock = NSLock()
-        var finished = false
+        let gate = ScriptCommandCompletionGate()
         let finish: @Sendable (ScriptCommandResult) -> Void = { result in
-            lock.lock()
-            defer { lock.unlock() }
-            guard !finished else { return }
-            finished = true
+            guard gate.take() else { return }
             completion(result)
         }
 
@@ -172,10 +208,7 @@ enum ScriptCommandRunner {
             "SCRIPT ACTION started path=\((resolved.executable as NSString).lastPathComponent)"
         )
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + max(timeout, 1)) {
-            lock.lock()
-            let alreadyFinished = finished
-            lock.unlock()
-            guard !alreadyFinished, process.isRunning else { return }
+            guard !gate.isFinished, process.isRunning else { return }
             process.terminate()
             // Give terminationHandler a moment; if it does not fire, report timeout.
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
@@ -189,20 +222,19 @@ enum ScriptCommandRunner {
         path: String?,
         timeout: TimeInterval = defaultTimeout
     ) -> ScriptCommandResult {
+        let box = ScriptCommandResultBox(initial: .failure(.launchFailed))
         let semaphore = DispatchSemaphore(value: 0)
-        var result: ScriptCommandResult = .failure(.launchFailed)
         let started = run(path: path, timeout: timeout) { final in
-            result = final
+            box.set(final)
             semaphore.signal()
         }
         if !started {
             // completion already invoked for validation/launch failures
-            let waitResult = semaphore.wait(timeout: .now() + 1)
-            if waitResult == .timedOut { return result }
-            return result
+            _ = semaphore.wait(timeout: .now() + 1)
+            return box.get()
         }
         _ = semaphore.wait(timeout: .now() + timeout + 2)
-        return result
+        return box.get()
     }
 
     private static func combinedTail(stdout: Pipe, stderr: Pipe, maxLength: Int = 240) -> String? {

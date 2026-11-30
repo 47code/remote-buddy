@@ -269,17 +269,20 @@ struct ButtonActionCatalogTests {
         #expect(CustomScriptPathPolicy.validatedPath(from: nil) == nil)
 
         var completed: [ScriptCommandResult] = []
-        #expect(KeyboardInjector.send(
+        var receivedPath: String?
+        let sent = KeyboardInjector.send(
             .runScript,
             scriptPath: scriptURL.path,
             scriptRunner: { path, completion in
-                #expect(path == scriptURL.path)
+                receivedPath = path
                 completion(.success)
                 return true
             },
             scriptCompletion: { completed.append($0) },
             accessibilityTrusted: { false }
-        ))
+        )
+        #expect(sent)
+        #expect(receivedPath == scriptURL.path)
         #expect(completed == [.success])
 
         #expect(!KeyboardInjector.send(
