@@ -8,7 +8,8 @@ extension OnboardingView {
     var sideStatusPanel: some View {
         switch settings.onboardingStep {
         case .permissions:
-            sidePanel(titleKey: "onboarding.side.permissions") {
+            let needsMicrophone = settings.onboardingPurpose.requiresMicrophoneSetup
+            sidePanel(titleKey: needsMicrophone ? "onboarding.side.permissions" : "onboarding.side.permissions_only") {
                 if settings.onboardingControlMethod.requiresBluetoothPermission || settings.onboardingStep == .permissions {
                     sideCheck(
                         "permission.bluetooth.title",
@@ -21,8 +22,11 @@ extension OnboardingView {
                         isComplete: inputMonitoringGranted
                     )
                 }
-                sideCheck("permission.accessibility.title", isComplete: accessibilityGranted)
-                sideCheck("onboarding.side.microphone", isComplete: onboardingAudioReady)
+                sideCheck(KeyboardPermissionSettings.current.accessibilityTitleKey, isComplete: accessibilityGranted)
+                sideCheck("permission.post_event.title", isComplete: postEventAccessGranted)
+                if needsMicrophone {
+                    sideCheck("onboarding.side.microphone", isComplete: onboardingAudioReady)
+                }
             }
         case .remote:
             sidePanel(titleKey: "onboarding.side.remote") {
@@ -191,6 +195,18 @@ extension OnboardingView {
             .font(.system(size: 30, weight: .bold))
             .tracking(-0.5)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    func onboardingTitle(_ key: String, faqID: String, faqTitleKey: String, faqDestination: URL) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            onboardingTitle(key)
+            Spacer(minLength: 12)
+            onboardingLink(id: faqID, destination: faqDestination) {
+                Text(localization.text(faqTitleKey))
+                    .font(.system(size: 12))
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
     }
 
     func permissionRow(

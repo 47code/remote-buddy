@@ -1,8 +1,47 @@
+import AppKit
+import Foundation
+import SwiftUI
 import Testing
 @testable import RemoteBuddy
 
 @Suite("Onboarding permission regression")
 struct OnboardingPermissionRegressionTests {
+    @Test func setupRequiresBothAccessibilityAndGlobalShortcutPermission() {
+        var capabilities = OnboardingCapabilities(bluetoothGranted: true,
+            inputMonitoringGranted: true, accessibilityGranted: true,
+            microphoneDriverInstalled: true, audioReady: true, audioOutputSelected: true)
+        #expect(!OnboardingFlowPolicy.canContinue(from: .permissions, voiceTool: .unselected,
+            capabilities: capabilities))
+        #expect(FirstUseDiagnosticContext(step: .permissions, capabilities: capabilities,
+            hasSelectedAudioUID: true).failureReason == .postEventAccessRestricted)
+
+        capabilities.postEventAccessGranted = true
+        #expect(OnboardingFlowPolicy.canContinue(from: .permissions, voiceTool: .unselected,
+            capabilities: capabilities))
+        capabilities.audioReady = false
+        #expect(OnboardingFlowPolicy.canContinue(from: .permissions, voiceTool: .unselected,
+            requiresMicrophoneSetup: false, capabilities: capabilities))
+        capabilities.accessibilityGranted = false
+        #expect(FirstUseDiagnosticContext(step: .permissions, capabilities: capabilities,
+            hasSelectedAudioUID: true).failureReason == .accessibilityPermissionDenied)
+    }
+
+    @Test(arguments: [
+        (15, 8, "24H241", KeyboardPermissionSettings.sharedAccessibility),
+        (27, 2, "26B123", KeyboardPermissionSettings.sharedDeviceControl),
+        (27, 3, "26C5035r", KeyboardPermissionSettings.sharedDeviceControl),
+        (27, 3, "26C5047e", KeyboardPermissionSettings.split),
+        (27, 3, "26C100", KeyboardPermissionSettings.split),
+    ])
+    func permissionPaneRoutesByMacOSRelease(
+        major: Int, minor: Int, build: String, expected: KeyboardPermissionSettings
+    ) {
+        let version = OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 0)
+        let result = KeyboardPermissionSettings.resolve(version: version, build: build)
+        #expect(result == expected)
+        #expect(result.postEventSettingsURL.hasSuffix(expected == .split ? "?Privacy" : "?Privacy_Accessibility"))
+    }
+
     @Test func buttonReportsCannotPassSetupWithoutTheVoiceConnection() {
         var capabilities = OnboardingCapabilities(bluetoothGranted: true,
             inputMonitoringGranted: true, accessibilityGranted: true,
@@ -40,5 +79,70 @@ struct OnboardingPermissionRegressionTests {
         #expect(!OnboardingFlowPolicy.canContinue(from: step, voiceTool: .other, capabilities: capabilities))
         #expect(OnboardingFlowPolicy.recoveryStep(from: step, voiceTool: .other,
             capabilities: capabilities, hasSelectedAudioUID: true) == .permissions)
+    }
+
+    @Test func voiceTestReportsMissingPostEventPermissionEvenWithoutRuntimeIssue() {
+        var capabilities = OnboardingCapabilities(
+            bluetoothGranted: true,
+            inputMonitoringGranted: true,
+            accessibilityGranted: true,
+            postEventAccessGranted: false,
+            voiceSessionStarted: true,
+            voiceSamplesReceived: true,
+            voiceSessionEnded: true,
+            transcriptionAppeared: true
+        )
+        let restrictedContext = FirstUseDiagnosticContext(
+            step: .voiceTest,
+            capabilities: capabilities,
+            hasSelectedAudioUID: true,
+            runtimePermissionIssue: .bluetoothUnavailable(statusKey: BluetoothStatusKeys.off)
+        )
+        #expect(restrictedContext.failureReason == .postEventAccessRestricted)
+        #expect(!OnboardingFlowPolicy.canContinue(from: .voiceTest, voiceTool: .other, capabilities: capabilities))
+
+        capabilities.postEventAccessGranted = true
+        #expect(OnboardingFlowPolicy.canContinue(from: .voiceTest, voiceTool: .other, capabilities: capabilities))
+    }
+
+    @Test @MainActor func laterStepPermissionFailureOffersBackToPermissionsWithoutOpeningSettings() async throws {
+        let defaults = EphemeralUserDefaults()
+        let settings = AppSettings(defaults: defaults)
+        settings.setOnboardingControlSource(.xiaomiRemote)
+        settings.setOnboardingVoiceTool(.weixin)
+        settings.setOnboardingStep(.voiceTest)
+        var openedURLs: [URL] = []
+        let probe = OnboardingInteractionProbe(openURL: { openedURLs.append($0) })
+        let store = LocalizationStore(settings: settings, resourceBundle: RemoteBuddyResourceBundle.mainOrDevelopment)
+        let overrides = SystemPermissionOverrides(
+            bluetooth: .allowedAlways,
+            inputMonitoring: true,
+            accessibility: true,
+            postEventAccess: false
+        )
+        let view = OnboardingView(
+            model: BridgeAppModel(settings: settings, initialAudioDevices: []),
+            allowsHardwareMonitoring: false,
+            interactionProbe: probe,
+            permissionOverrides: overrides
+        )
+        let controller = NSHostingController(rootView: view.environmentObject(store))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 850),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentViewController = controller
+        defer { window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await waitForTestCondition("later step registers back-to-permissions recovery button") {
+            probe.actions["recovery.permissions"] != nil
+        }
+        #expect(probe.actions["recovery.permission.post_event_restricted"] == nil)
+        probe.invoke("recovery.permissions")
+        #expect(settings.onboardingStep == .permissions)
+        #expect(openedURLs.isEmpty)
     }
 }
